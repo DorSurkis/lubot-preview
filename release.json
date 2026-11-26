@@ -1,8 +1,8 @@
 {
-  "release": "2.0.0+635ac70",
+  "release": "2.0.0+aade7a8",
   "version": "2.0.0",
-  "commit": "635ac70",
-  "builtAt": "2026-11-26T16:16:04.300Z",
+  "commit": "aade7a8",
+  "builtAt": "2026-11-26T16:16:39.834Z",
   "assets": {
     "css": "styles.839a314aad.css",
     "js": "app.b9da5a3cc1.js"
