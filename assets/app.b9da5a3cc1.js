@@ -6,6 +6,14 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const header = $('[data-header]');
+  const status = $('[data-status]');
+  const behavior = () => (reduceMotion.matches ? 'auto' : 'smooth');
+  const announce = (msg) => {
+    if (!status) return;
+    status.textContent = '';
+    setTimeout(() => { status.textContent = msg; }, 30);
+    setTimeout(() => { if (status.textContent === msg) status.textContent = ''; }, 4000);
+  };
 
   /* ---------- Arriving on /xx/#section: re-align once fonts and images have settled ---------- */
   if (location.hash.length > 1) {
@@ -39,11 +47,24 @@
   });
   window.matchMedia('(min-width: 960px)').addEventListener('change', () => setMenu(false));
 
+  /* ---------- Selected application example: ?area=<id> ---------- */
+  const params = new URLSearchParams(location.search);
+  let area = data.areas.includes(params.get('area')) ? params.get('area') : '';
+  const writeArea = () => {
+    const q = area ? `?area=${area}` : '';
+    history.replaceState(null, '', `${location.pathname}${q}${location.hash}`);
+  };
+
   /* ---------- Current section: nav highlight + language switch keeps your place ---------- */
-  const sections = ['top', 'company', 'approach', 'explore', 'contact'].map((id) => document.getElementById(id)).filter(Boolean);
+  const sections = ['top', 'company', 'manufacturers', 'closer-look', 'explore', 'contact'].map((id) => document.getElementById(id)).filter(Boolean);
   const navLinks = $$('[data-nav]');
   const langLinks = $$('[data-lang-switch]');
   let current = '';
+  const setLangLinks = () => {
+    const hash = current && current !== 'top' ? `#${current}` : '';
+    const q = area ? `?area=${area}` : '';
+    langLinks.forEach((a) => (a.href = data.otherLangPath + q + hash));
+  };
   const updateCurrent = () => {
     const line = window.innerHeight * 0.35;
     let id = 'top';
@@ -52,8 +73,7 @@
     if (id === current) return;
     current = id;
     navLinks.forEach((a) => (a.dataset.nav === id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
-    const hash = id && id !== 'top' ? `#${id}` : '';
-    langLinks.forEach((a) => (a.href = data.otherLangPath + hash));
+    setLangLinks();
   };
   let ticking = false;
   window.addEventListener('scroll', () => {
@@ -62,17 +82,84 @@
   window.addEventListener('resize', updateCurrent);
   window.addEventListener('hashchange', updateCurrent);
   updateCurrent();
+  setLangLinks();
   langLinks.forEach((a) => a.addEventListener('click', () => {
-    updateCurrent();
+    current = ''; updateCurrent();
     try { localStorage.setItem('lubot-lang', data.otherLang); } catch (_) {}
   }));
   try { localStorage.setItem('lubot-lang', data.lang); } catch (_) {}
+
+  /* ---------- Copy to clipboard (email address, share links) ---------- */
+  const copyText = async (text) => {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  };
+  const flash = (btn, ok, doneText, failText) => {
+    announce(ok ? doneText : failText);
+    const label = $('[data-copy-label]', btn);
+    if (!ok || !label) return;
+    if (!label.dataset.original) label.dataset.original = label.textContent;
+    label.textContent = doneText;
+    btn.setAttribute('data-done', '');
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { label.textContent = label.dataset.original; btn.removeAttribute('data-done'); }, 2400);
+  };
+  $$('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
+    flash(btn, await copyText(btn.dataset.copy), data.copied, data.copyFailed);
+  }));
+  // Share links: absolute URL of this language page + a public section or example route.
+  $$('[data-copy-link]').forEach((btn) => btn.addEventListener('click', async () => {
+    const link = `${location.origin}${location.pathname}${btn.dataset.copyLink}`;
+    btn.dataset.copied = link; // readable by tests
+    flash(btn, await copyText(link), data.linkCopied, data.linkCopyFailed);
+  }));
+
+  /* ---------- A closer look ---------- */
+  const closer = $('[data-closer]');
+  if (closer) {
+    const buttons = $$('[data-subject]', closer);
+    const reset = $('[data-closer-reset]', closer);
+    const show = (id) => {
+      closer.dataset.active = id || '';
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.subject === id)));
+      $$('[data-detail]', closer).forEach((d) => { d.hidden = d.dataset.detail !== id; });
+      $$('[data-mark]', closer).forEach((g) => g.classList.toggle('is-on', g.dataset.mark === id));
+      reset.hidden = !id;
+    };
+    buttons.forEach((b) => b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') === 'true';
+      show(on ? '' : b.dataset.subject);
+      // On phones the detail sits below: bring it into view if it starts off-screen.
+      const d = $(`[data-detail="${b.dataset.subject}"]`, closer);
+      if (!on && d && d.getBoundingClientRect().bottom > window.innerHeight) {
+        d.scrollIntoView({ behavior: behavior(), block: 'nearest' });
+      }
+    }));
+    reset.addEventListener('click', () => {
+      const was = closer.dataset.active;
+      show('');
+      const b = buttons.find((x) => x.dataset.subject === was);
+      b && b.focus();
+    });
+    closer.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && closer.dataset.active) {
+        const b = buttons.find((x) => x.dataset.subject === closer.dataset.active);
+        show(''); b && b.focus();
+      }
+    });
+  }
 
   /* ---------- Explorer (ARIA tabs) ---------- */
   const explorer = $('[data-explorer]');
   if (explorer) {
     const tabs = $$('[role="tab"]', explorer);
-    const select = (tab, { focus = false } = {}) => {
+    const select = (tab, { focus = false, user = true } = {}) => {
       tabs.forEach((t) => {
         const on = t === tab;
         t.setAttribute('aria-selected', String(on));
@@ -86,6 +173,7 @@
         }
       });
       if (focus) tab.focus();
+      if (user) { area = tab.dataset.area; writeArea(); setLangLinks(); }
     };
     tabs.forEach((tab, i) => {
       tab.addEventListener('click', () => {
@@ -94,7 +182,7 @@
         const panel = document.getElementById(tab.getAttribute('aria-controls'));
         const r = panel.getBoundingClientRect();
         if (r.top > window.innerHeight * 0.7) {
-          window.scrollBy({ top: r.top - window.innerHeight * 0.35, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+          window.scrollBy({ top: r.top - window.innerHeight * 0.35, behavior: behavior() });
         }
       });
       tab.addEventListener('keydown', (e) => {
@@ -108,9 +196,13 @@
         if (to) { e.preventDefault(); select(to, { focus: true }); }
       });
     });
-    // Animate the first panel once it scrolls into view.
-    const first = $('.panel:not([hidden])', explorer);
-    if ('IntersectionObserver' in window && first) {
+    // Reopen the example named in the URL (?area=research#explore), e.g. after a refresh or from a shared link.
+    if (area) {
+      const tab = tabs.find((t) => t.dataset.area === area);
+      tab && select(tab, { user: false });
+    }
+    // Animate the open panel once it scrolls into view.
+    if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver((entries) => {
         if (entries.some((en) => en.isIntersecting)) {
           const open = $('.panel:not([hidden])', explorer);
@@ -120,6 +212,15 @@
       }, { threshold: 0.35 });
       io.observe(explorer);
     }
+    // "Your idea": prompt chips start the description in place.
+    const idea = $('[data-own-idea]', explorer);
+    $$('[data-prompt]', explorer).forEach((chip) => chip.addEventListener('click', () => {
+      const line = `${chip.dataset.prompt}: `;
+      if (!idea.value.trim()) idea.value = line;
+      else if (!idea.value.startsWith(line)) idea.value = `${line}${idea.value}`;
+      idea.focus();
+      idea.setSelectionRange(idea.value.length, idea.value.length);
+    }));
   }
 
   /* ---------- Inquiry: localized, prefilled email draft ---------- */
@@ -142,7 +243,7 @@
     const topic = checked ? checked.value : 'general';
     const subject = data.subjects[topic] || data.subjects.general;
     draft.href = `mailto:${data.inbox}?subject=${enc(subject)}&body=${enc(buildBody(topic, message.value))}`;
-    draft.dataset.topic = topic;
+    draft.dataset.draftTopic = topic; // not data-topic: that attribute marks entry links into the form
   };
   if (form) {
     form.addEventListener('input', updateDraft);
@@ -151,58 +252,36 @@
     updateDraft();
   }
 
-  // Any link with data-topic jumps to the inquiry panel with that topic chosen.
-  $$('a[data-topic]').forEach((link) => {
+  // Entry links into the form: href="#contact" plus data-topic (and optional data-prefill).
+  // Scoped to links that point at #contact, so the final mailto link is never intercepted.
+  $$('a[href="#contact"][data-topic]').forEach((link) => {
     link.addEventListener('click', (e) => {
       if (!form) return;
       e.preventDefault();
       const radio = $(`input[name="topic"][value="${link.dataset.topic}"]`, form);
       if (radio) radio.checked = true;
-      const prefill = link.dataset.prefill;
-      if (prefill) {
-        const line = `${prefill}: `;
-        const v = message.value.trim();
-        if (!v) message.value = line;
-        else if (!v.startsWith(line.trim())) message.value = `${line}\n\n${message.value}`;
+      // Context line, e.g. "Business and industry – Placing a part…: " or "My idea: <typed text>"
+      let line = '';
+      if (link.dataset.prefill) {
+        const src = link.dataset.prefillFrom && document.getElementById(link.dataset.prefillFrom);
+        const extra = src && src.value.trim() ? ` ${src.value.trim()}` : ' ';
+        line = `${link.dataset.prefill}:${extra}`;
+      }
+      if (line) {
+        const v = message.value;
+        const head = line.trim();
+        if (!v.trim()) message.value = line;
+        else if (!v.includes(head)) message.value = `${line.trimEnd()}\n\n${v}`; // keep what the visitor already typed
       }
       updateDraft();
-      const target = document.getElementById('contact');
-      target.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
-      history.replaceState(null, '', '#contact');
+      document.getElementById('contact').scrollIntoView({ behavior: behavior(), block: 'start' });
+      history.replaceState(null, '', `${location.pathname}${location.search}#contact`);
       setTimeout(() => {
-        const focusEl = prefill !== undefined && link.dataset.topic !== 'partnership' ? message : (radio || message);
+        const focusEl = line ? message : (radio || message);
         focusEl.focus({ preventScroll: true });
         if (focusEl === message) message.setSelectionRange(message.value.length, message.value.length);
       }, reduceMotion.matches ? 0 : 450);
-      updateCurrent();
-    });
-  });
-
-  /* ---------- Copy email address ---------- */
-  const status = $('[data-copy-status]');
-  $$('[data-copy]').forEach((btn) => {
-    const label = $('[data-copy-label]', btn);
-    const original = label.textContent;
-    btn.addEventListener('click', async () => {
-      const text = btn.dataset.copy;
-      let ok = false;
-      try {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      } catch (_) {
-        const ta = document.createElement('textarea');
-        ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        try { ok = document.execCommand('copy'); } catch (__) { ok = false; }
-        ta.remove();
-      }
-      status.textContent = ok ? data.copied : data.copyFailed;
-      if (ok) {
-        label.textContent = data.copied;
-        btn.setAttribute('data-done', '');
-        setTimeout(() => { label.textContent = original; btn.removeAttribute('data-done'); }, 2400);
-      }
-      setTimeout(() => { status.textContent = ''; }, 4000);
+      current = ''; updateCurrent();
     });
   });
 })();
