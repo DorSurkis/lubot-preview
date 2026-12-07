@@ -1,0 +1,11 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Surkis;Dor;;;
+FN:Dor Surkis
+ORG:LUBOT;Lubinski Group
+TITLE:Product & Business Development Manager
+EMAIL;TYPE=INTERNET,WORK,PREF:doryos@lubinski.co.il
+URL;TYPE=WORK:https://dorsurkis.github.io/lubot-preview/en/#manufacturers
+item1.URL:https://dorsurkis.github.io/lubot-preview/digital-card/
+item1.X-ABLabel:Digital card
+END:VCARD
